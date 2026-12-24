@@ -1,0 +1,22 @@
+version: 2
+updates:
+  # Wait a week before proposing a release, so a hijacked one has time to be
+  # caught. Security updates skip the wait.
+  - package-ecosystem: pub
+    directory: "/"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: gradle
+    directory: "/apps/elm327_demo/android"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
