@@ -33,6 +33,11 @@ model, so profiles are scoped to a year range rather than just a model
 name. `findVehicleProfile()` looks one up by make/model/year across
 however many make-specific catalogs you combine.
 
+`profile.pidDefinitions` holds the same PIDs as plain data (`PidDefinition`),
+for apps that store the user's selection as JSON or poll with `PidPoller`. It
+can be a subset of `pidSet`: a PID whose decode `PidDefinition` cannot express
+(currently the GR86/BRZ fuel level) is only in `pidSet`.
+
 ## Available catalogs
 
 - **Toyota GR86 / Subaru BRZ, Gen 2 (2022+, FA24 engine)** — `toyota.dart`

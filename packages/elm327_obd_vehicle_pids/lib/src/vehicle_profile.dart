@@ -11,6 +11,7 @@ class VehicleProfile {
     required this.yearStart,
     this.yearEnd,
     required this.pidSet,
+    this.pidDefinitions = const <PidDefinition>[],
   });
 
   final String make;
@@ -24,6 +25,11 @@ class VehicleProfile {
   final int? yearEnd;
 
   final PidSet pidSet;
+
+  /// The PIDs in [pidSet] that can be described as data, for an app that
+  /// stores the driver's choice or polls with [PidPoller]. May be a subset:
+  /// a PID whose decode [PidDefinition] cannot express is only in [pidSet].
+  final List<PidDefinition> pidDefinitions;
 
   /// Whether this profile applies to the given [make]/[model]/[year],
   /// matching make/model case-insensitively.

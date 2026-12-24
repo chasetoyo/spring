@@ -44,5 +44,6 @@ final subaruProfiles = [
     model: 'BRZ',
     yearStart: 2022,
     pidSet: gr86Brz2022PidSet,
+    pidDefinitions: gr86Brz2022PidDefinitions,
   ),
 ];
