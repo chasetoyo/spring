@@ -11,7 +11,7 @@ import 'package:elm327_obd/elm327_obd.dart';
 /// confidence level. Verify against your specific vehicle (send the raw
 /// request via the demo app's terminal screen and check the response)
 /// before relying on these beyond experimentation.
-final gr86Brz2022PidSet = PidSet('Toyota GR86 / Subaru BRZ (Gen 2, 2022+)', [
+const List<PidDefinition> gr86Brz2022PidDefinitions = <PidDefinition>[
   // Community source: ft86club.com "Oil temperature reading through OBD2"
   // thread (contributor "andreyiv"), corroborated independently by
   // gps-laptimer.de and racechrono.com forum threads and an OBDLink
@@ -23,14 +23,23 @@ final gr86Brz2022PidSet = PidSet('Toyota GR86 / Subaru BRZ (Gen 2, 2022+)', [
   // reports) for what standard OBD-II Mode 01 PIDs would return in 1-4
   // bytes — oil temperature is only the first byte of that block; the
   // rest is undecoded.
-  CustomPid(
+  PidDefinition(
     name: 'Engine Oil Temperature',
+    unit: 'C',
     mode: 0x21,
-    pidBytes: [0x01],
-    unit: '°C',
-    decode: (bytes) => bytes[0] - 40,
-    targetHeader: '7E0',
+    pidBytes: <int>[0x01],
+    offset: -40,
+    header: '7E0',
+    // Slow-moving, and each read costs two extra header commands.
+    minInterval: Duration(seconds: 5),
   ),
+];
+
+/// Everything in [gr86Brz2022PidDefinitions], plus the PIDs a [PidDefinition]
+/// cannot express, in the form [Elm327Client.queryCustomPid] takes directly.
+/// The same provenance caveats apply.
+final gr86Brz2022PidSet = PidSet('Toyota GR86 / Subaru BRZ (Gen 2, 2022+)', [
+  for (final definition in gr86Brz2022PidDefinitions) definition.toCustomPid(),
 
   // Community source: ft86club.com "OFFICIAL Torque Android app
   // PID/Misc Thread". Formula derived from the fuel tank capacity
