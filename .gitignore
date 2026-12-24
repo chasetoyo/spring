@@ -6,7 +6,6 @@ build/
 *.iml
 .flutter-plugins
 .flutter-plugins-dependencies
-pubspec.lock
 pubspec_overrides.yaml
 
 # Superpowers scratch docs (specs/plans) are working files for the

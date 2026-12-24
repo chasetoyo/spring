@@ -42,9 +42,11 @@ jobs:
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
+          # Flutter pins some packages in pubspec.lock, so bump both together,
+          # here and in the other workflow.
+          flutter-version: 3.50.3
           cache: true
-      # pubspec.lock is not committed, and Trivy finds Dart packages through it.
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
