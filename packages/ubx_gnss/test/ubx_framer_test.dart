@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:racebox_ble/racebox_ble.dart';
+import 'package:ubx_gnss/ubx_gnss.dart';
 
 /// A well-formed packet with a recognisable payload.
 Uint8List _packet({int messageClass = 0xFF, int id = 0x01, int length = 80}) {

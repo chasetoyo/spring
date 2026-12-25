@@ -17,6 +17,9 @@ and status summary.
 | [`packages/elm327_obd`](packages/elm327_obd) | Pure Dart | AT-command/OBD-II protocol core: no Flutter or Bluetooth dependency |
 | [`packages/elm327_obd_vehicle_pids`](packages/elm327_obd_vehicle_pids) | Pure Dart | Manufacturer-specific custom PID catalogs, looked up by make/model/year (currently Gen 2 Toyota GR86 / Subaru BRZ, with more to come) |
 | [`packages/elm327_obd_bluetooth`](packages/elm327_obd_bluetooth) | Flutter | Binds the OBD-II core to a `ble_core` link, plus the ELM327 GATT profile |
+| [`packages/ubx_gnss`](packages/ubx_gnss) | Flutter | UBX framing, shared fix fields and the streaming client behind every u-blox based GNSS logger |
+| [`packages/racebox_ble`](packages/racebox_ble) | Flutter | RaceBox Mini / Micro client |
+| [`packages/dragy_ble`](packages/dragy_ble) | Flutter | Dragy DRG70 / Pro / Lite client. Follows community protocol notes and has not been tested on a device |
 | [`apps/elm327_demo`](apps/elm327_demo) | Flutter app | Device picker, live dashboard, and raw AT/OBD terminal for end-to-end verification |
 
 `ble_core` is where a second device family plugs in. It owns no protocol: a
@@ -32,7 +35,7 @@ dart pub global activate melos
 flutter pub get   # resolves the whole workspace (Dart pub workspaces) - use
                   # flutter, not dart, since some member packages need the
                   # Flutter SDK constraint
-melos list        # confirm all five packages are recognized
+melos list        # confirm every package is recognized
 ```
 
 See **[`docs/commands.md`](docs/commands.md)** for the full command

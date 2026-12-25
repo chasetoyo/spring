@@ -13,6 +13,8 @@ dependencies:
     sdk: flutter
   ble_core:
     path: ../ble_core
+  ubx_gnss:
+    path: ../ubx_gnss
 
 dev_dependencies:
   flutter_test:

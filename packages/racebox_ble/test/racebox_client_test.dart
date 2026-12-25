@@ -150,4 +150,76 @@ void main() {
       await client.dispose();
     });
   });
+
+  group('RaceBoxClient.over', () {
+    test('shares one link, and disposing one leaves the rest up', () async {
+      final FakeBleConnection link = FakeBleConnection();
+      final RaceBoxClient timer = RaceBoxClient.over(link);
+      final RaceBoxClient battery = RaceBoxClient.over(link);
+      final List<RaceBoxData> timerReadings = <RaceBoxData>[];
+      final List<RaceBoxData> batteryReadings = <RaceBoxData>[];
+      timer.data.listen(timerReadings.add);
+      battery.data.listen(batteryReadings.add);
+      await timer.connect();
+      await battery.connect();
+
+      link.emit(_dataPacket());
+      await _settle();
+      await timer.dispose();
+      expect(link.currentState, BleConnectionState.connected);
+
+      link.emit(_dataPacket());
+      await _settle();
+      expect(timerReadings, hasLength(1));
+      expect(batteryReadings, hasLength(2));
+      await battery.dispose();
+    });
+
+    test('can detach and attach again on the same link', () async {
+      final FakeBleConnection link = FakeBleConnection();
+      final RaceBoxClient client = RaceBoxClient.over(link);
+      final List<RaceBoxData> readings = <RaceBoxData>[];
+      client.data.listen(readings.add);
+
+      await client.connect();
+      await client.disconnect();
+      expect(client.isConnected, isFalse);
+      await client.connect();
+      link.emit(_dataPacket());
+      await _settle();
+
+      expect(readings, hasLength(1));
+      await client.dispose();
+    });
+
+    test('reports a drop of the borrowed link', () async {
+      final FakeBleConnection link = FakeBleConnection();
+      final RaceBoxClient client = RaceBoxClient.over(link);
+      final List<BleConnectionState> states = <BleConnectionState>[];
+      client.connectionState.listen(states.add);
+      await client.connect();
+      await _settle();
+
+      link.drop();
+      await _settle();
+
+      expect(states, <BleConnectionState>[
+        BleConnectionState.connecting,
+        BleConnectionState.connected,
+        BleConnectionState.disconnected,
+      ]);
+      await client.dispose();
+    });
+
+    test('refuses a link that is already down', () async {
+      final FakeBleConnection link = FakeBleConnection()..drop();
+      final RaceBoxClient client = RaceBoxClient.over(link);
+
+      await expectLater(
+        client.connect(),
+        throwsA(isA<BleConnectionException>()),
+      );
+      await client.dispose();
+    });
+  });
 }

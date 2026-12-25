@@ -66,6 +66,22 @@ abstract interface class BleConnection {
     required String characteristicUuid,
   });
 
+  /// Writes one characteristic outright, off any service the device carries.
+  ///
+  /// The counterpart to [readCharacteristic], for a device that needs a write
+  /// somewhere other than its profile's one write characteristic. A Dragy
+  /// forced it: its handshake and its commands go to different attributes.
+  ///
+  /// Throws [BleProfileException] when the device does not carry the
+  /// attribute, or carries it without a write property. Unlike a read, a write
+  /// that goes nowhere is never ordinary. Throws [BleConnectionException] when
+  /// the link is down or the write is refused.
+  Future<void> writeCharacteristic({
+    required String serviceUuid,
+    required String characteristicUuid,
+    required List<int> bytes,
+  });
+
   /// Drops the link and closes [input] and [state].
   Future<void> disconnect();
 }

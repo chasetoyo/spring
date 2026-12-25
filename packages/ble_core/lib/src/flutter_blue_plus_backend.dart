@@ -458,15 +458,41 @@ class _FbpConnection implements BleConnection {
   BleConnectionState get currentState => _currentState;
 
   @override
-  Future<void> write(List<int> bytes) async {
+  Future<void> write(List<int> bytes) => _write(_writeCharacteristic, bytes);
+
+  @override
+  Future<void> writeCharacteristic({
+    required String serviceUuid,
+    required String characteristicUuid,
+    required List<int> bytes,
+  }) async {
+    final BluetoothCharacteristic? characteristic = _find(
+      serviceUuid,
+      characteristicUuid,
+    );
+    if (characteristic == null ||
+        !(characteristic.properties.write ||
+            characteristic.properties.writeWithoutResponse)) {
+      throw BleProfileException(
+        'No writable characteristic $characteristicUuid on $deviceId. '
+        'Device exposes: ${_describeGatt(_services)}',
+      );
+    }
+    await _write(characteristic, bytes);
+  }
+
+  Future<void> _write(
+    BluetoothCharacteristic characteristic,
+    List<int> bytes,
+  ) async {
     if (!_currentState.isConnected) {
       throw BleConnectionException('Link to $deviceId is not connected');
     }
     final bool withoutResponse =
-        _writeCharacteristic.properties.writeWithoutResponse &&
-        !_writeCharacteristic.properties.write;
+        characteristic.properties.writeWithoutResponse &&
+        !characteristic.properties.write;
     try {
-      await _writeCharacteristic.write(bytes, withoutResponse: withoutResponse);
+      await characteristic.write(bytes, withoutResponse: withoutResponse);
     } on FlutterBluePlusException catch (error) {
       throw BleConnectionException(
         'Write to $deviceId failed: ${error.description ?? error.code}',
@@ -483,21 +509,33 @@ class _FbpConnection implements BleConnection {
       throw BleConnectionException('Link to $deviceId is not connected');
     }
 
+    final BluetoothCharacteristic? characteristic = _find(
+      serviceUuid,
+      characteristicUuid,
+    );
+    // Present but not readable is the same answer as absent, and asking
+    // anyway earns a GATT error on some stacks and a hang on others.
+    if (characteristic == null || !characteristic.properties.read) return null;
+    try {
+      return await characteristic.read();
+    } on FlutterBluePlusException catch (error) {
+      throw BleConnectionException(
+        'Read of $characteristicUuid on $deviceId failed: '
+        '${error.description ?? error.code}',
+      );
+    }
+  }
+
+  BluetoothCharacteristic? _find(
+    String serviceUuid,
+    String characteristicUuid,
+  ) {
     for (final BluetoothService service in _services) {
       if (!_uuidEquals(service.uuid, serviceUuid)) continue;
       for (final BluetoothCharacteristic characteristic
           in service.characteristics) {
-        if (!_uuidEquals(characteristic.uuid, characteristicUuid)) continue;
-        // Present but not readable is the same answer as absent, and asking
-        // anyway earns a GATT error on some stacks and a hang on others.
-        if (!characteristic.properties.read) return null;
-        try {
-          return await characteristic.read();
-        } on FlutterBluePlusException catch (error) {
-          throw BleConnectionException(
-            'Read of $characteristicUuid on $deviceId failed: '
-            '${error.description ?? error.code}',
-          );
+        if (_uuidEquals(characteristic.uuid, characteristicUuid)) {
+          return characteristic;
         }
       }
     }
