@@ -17,6 +17,10 @@ class UbxFrame {
       messageClass == UbxFramer.raceBoxDataClass &&
       messageId == UbxFramer.raceBoxDataId;
 
+  /// Whether this is u-blox's own UBX-NAV-PVT, which a Dragy streams.
+  bool get isNavPvt =>
+      messageClass == UbxFramer.navClass && messageId == UbxFramer.navPvtId;
+
   @override
   String toString() =>
       'UbxFrame(0x${messageClass.toRadixString(16)} '
@@ -49,6 +53,10 @@ class UbxFramer {
   /// The RaceBox Data Message: a vendor class, outside u-blox's own range.
   static const int raceBoxDataClass = 0xFF;
   static const int raceBoxDataId = 0x01;
+
+  /// UBX-NAV-PVT, the standard u-blox position, velocity and time message.
+  static const int navClass = 0x01;
+  static const int navPvtId = 0x07;
 
   /// Sync (2) + class (1) + id (1) + length (2) + checksum (2).
   static const int overheadBytes = 8;

@@ -87,6 +87,28 @@ class FakeBleConnection implements BleConnection {
     return null;
   }
 
+  /// What [writeCharacteristic] was asked to send, in order. Kept apart from
+  /// [written], which is only the profile's own write characteristic.
+  final List<({String characteristicUuid, List<int> bytes})>
+  characteristicWrites = <({String characteristicUuid, List<int> bytes})>[];
+
+  @override
+  Future<void> writeCharacteristic({
+    required String serviceUuid,
+    required String characteristicUuid,
+    required List<int> bytes,
+  }) async {
+    final Object? error = writeError;
+    if (error != null) throw error;
+    if (!_currentState.isConnected) {
+      throw BleConnectionException('Link to $deviceId is not connected');
+    }
+    characteristicWrites.add((
+      characteristicUuid: characteristicUuid,
+      bytes: List<int>.unmodifiable(bytes),
+    ));
+  }
+
   @override
   Future<void> disconnect() async {
     if (_currentState == BleConnectionState.disconnected) return;

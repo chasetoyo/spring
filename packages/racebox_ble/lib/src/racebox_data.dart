@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:ubx_gnss/ubx_gnss.dart';
+
 /// Where each field sits inside the 80-byte RaceBox Data Message payload.
 ///
 /// Checked field by field against *RaceBox BLE Protocol Documentation,
@@ -48,68 +50,36 @@ abstract final class RaceBoxDataOffsets {
   static const int rotationRateZ = 78; // I2
 }
 
-/// The location solution status.
-///
-/// Only three values are documented — u-blox defines more, but RaceBox's
-/// firmware reports these — so anything else maps to [unknown] rather than
-/// being silently read as "no fix".
-enum RaceBoxFixStatus {
-  none,
-  fix2d,
-  fix3d,
-  unknown;
+/// The shared fix status, under the name this package has always used.
+typedef RaceBoxFixStatus = GnssFixStatus;
 
-  static RaceBoxFixStatus fromCode(int code) {
-    return switch (code) {
-      0 => RaceBoxFixStatus.none,
-      2 => RaceBoxFixStatus.fix2d,
-      3 => RaceBoxFixStatus.fix3d,
-      _ => RaceBoxFixStatus.unknown,
-    };
-  }
-}
-
-/// Bit positions inside the flag bytes.
-abstract final class RaceBoxFlags {
-  /// Fix Status Flags bit 0 — the receiver considers the fix good.
-  static const int fixOk = 0x01;
-
-  /// Lat/Lon Flags bit 0 — **set means the coordinates are invalid.**
-  ///
-  /// Inverted relative to every other flag here, which is exactly the kind of
-  /// thing that gets read backwards.
-  static const int coordinatesInvalid = 0x01;
-
-  /// Validity Flags bits 0–2.
-  static const int validDate = 0x01;
-  static const int validTime = 0x02;
-  static const int fullyResolved = 0x04;
-}
+/// The shared flag bits, under the name this package has always used.
+typedef RaceBoxFlags = GnssFlags;
 
 /// One reading from a RaceBox, in SI-ish units rather than wire units.
 ///
 /// Everything is converted at the boundary — millimetres to metres, 1e-7
 /// degrees to degrees — so nothing downstream has to remember a scale factor.
-class RaceBoxData {
+class RaceBoxData extends GnssReading {
   const RaceBoxData({
-    required this.iTowMs,
-    required this.timestampUtc,
-    required this.fixStatus,
-    required this.fixStatusFlags,
-    required this.validityFlags,
-    required this.latLonFlags,
-    required this.satellites,
-    required this.latitude,
-    required this.longitude,
-    required this.wgsAltitudeM,
-    required this.mslAltitudeM,
-    required this.horizontalAccuracyM,
-    required this.verticalAccuracyM,
-    required this.speedMps,
-    required this.headingDegrees,
-    required this.speedAccuracyMps,
-    required this.headingAccuracyDegrees,
-    required this.pdop,
+    required super.iTowMs,
+    required super.timestampUtc,
+    required super.fixStatus,
+    required super.fixStatusFlags,
+    required super.validityFlags,
+    required super.latLonFlags,
+    required super.satellites,
+    required super.latitude,
+    required super.longitude,
+    required super.wgsAltitudeM,
+    required super.mslAltitudeM,
+    required super.horizontalAccuracyM,
+    required super.verticalAccuracyM,
+    required super.speedMps,
+    required super.headingDegrees,
+    required super.speedAccuracyMps,
+    required super.headingAccuracyDegrees,
+    required super.pdop,
     required this.gForceX,
     required this.gForceY,
     required this.gForceZ,
@@ -118,6 +88,19 @@ class RaceBoxData {
     required this.rotationRateZ,
     required this.batteryByte,
   });
+
+  RaceBoxData._fromView(super.view)
+    : gForceX = view.getInt16(RaceBoxDataOffsets.gForceX, Endian.little) / 1000,
+      gForceY = view.getInt16(RaceBoxDataOffsets.gForceY, Endian.little) / 1000,
+      gForceZ = view.getInt16(RaceBoxDataOffsets.gForceZ, Endian.little) / 1000,
+      rotationRateX =
+          view.getInt16(RaceBoxDataOffsets.rotationRateX, Endian.little) / 100,
+      rotationRateY =
+          view.getInt16(RaceBoxDataOffsets.rotationRateY, Endian.little) / 100,
+      rotationRateZ =
+          view.getInt16(RaceBoxDataOffsets.rotationRateZ, Endian.little) / 100,
+      batteryByte = view.getUint8(RaceBoxDataOffsets.batteryStatus),
+      super.fromView(motionOffset: RaceBoxDataOffsets.speed);
 
   /// Decodes a RaceBox Data Message payload, or returns null when [payload]
   /// is not one.
@@ -128,99 +111,8 @@ class RaceBoxData {
   static RaceBoxData? decode(Uint8List payload) {
     if (payload.length < RaceBoxDataOffsets.payloadLength) return null;
 
-    final ByteData view = ByteData.sublistView(payload);
-
-    return RaceBoxData(
-      iTowMs: view.getUint32(RaceBoxDataOffsets.iTow, Endian.little),
-      timestampUtc: _readTimestamp(view),
-      fixStatus: RaceBoxFixStatus.fromCode(
-        view.getUint8(RaceBoxDataOffsets.fixStatus),
-      ),
-      fixStatusFlags: view.getUint8(RaceBoxDataOffsets.fixStatusFlags),
-      validityFlags: view.getUint8(RaceBoxDataOffsets.validityFlags),
-      latLonFlags: view.getUint8(RaceBoxDataOffsets.latLonFlags),
-      satellites: view.getUint8(RaceBoxDataOffsets.numberOfSvs),
-      latitude:
-          view.getInt32(RaceBoxDataOffsets.latitude, Endian.little) * 1e-7,
-      longitude:
-          view.getInt32(RaceBoxDataOffsets.longitude, Endian.little) * 1e-7,
-      wgsAltitudeM:
-          view.getInt32(RaceBoxDataOffsets.wgsAltitude, Endian.little) / 1000,
-      mslAltitudeM:
-          view.getInt32(RaceBoxDataOffsets.mslAltitude, Endian.little) / 1000,
-      horizontalAccuracyM:
-          view.getUint32(RaceBoxDataOffsets.horizontalAccuracy, Endian.little) /
-          1000,
-      verticalAccuracyM:
-          view.getUint32(RaceBoxDataOffsets.verticalAccuracy, Endian.little) /
-          1000,
-      speedMps: view.getInt32(RaceBoxDataOffsets.speed, Endian.little) / 1000,
-      headingDegrees:
-          view.getInt32(RaceBoxDataOffsets.heading, Endian.little) * 1e-5,
-      speedAccuracyMps:
-          view.getUint32(RaceBoxDataOffsets.speedAccuracy, Endian.little) /
-          1000,
-      headingAccuracyDegrees:
-          view.getUint32(RaceBoxDataOffsets.headingAccuracy, Endian.little) *
-          1e-5,
-      pdop: view.getUint16(RaceBoxDataOffsets.pdop, Endian.little) / 100,
-      gForceX: view.getInt16(RaceBoxDataOffsets.gForceX, Endian.little) / 1000,
-      gForceY: view.getInt16(RaceBoxDataOffsets.gForceY, Endian.little) / 1000,
-      gForceZ: view.getInt16(RaceBoxDataOffsets.gForceZ, Endian.little) / 1000,
-      rotationRateX:
-          view.getInt16(RaceBoxDataOffsets.rotationRateX, Endian.little) / 100,
-      rotationRateY:
-          view.getInt16(RaceBoxDataOffsets.rotationRateY, Endian.little) / 100,
-      rotationRateZ:
-          view.getInt16(RaceBoxDataOffsets.rotationRateZ, Endian.little) / 100,
-      batteryByte: view.getUint8(RaceBoxDataOffsets.batteryStatus),
-    );
+    return RaceBoxData._fromView(ByteData.sublistView(payload));
   }
-
-  /// GPS time of week, in milliseconds.
-  ///
-  /// The device's own clock rather than the phone's, and the right thing to
-  /// align samples on when merging with anything else.
-  final int iTowMs;
-
-  /// Wall-clock time from the device, or null when the date fields are not
-  /// yet valid — which they are not until the receiver has a fix.
-  final DateTime? timestampUtc;
-
-  final RaceBoxFixStatus fixStatus;
-
-  /// Raw Fix Status Flags. [hasValidFix] is the reading that matters.
-  final int fixStatusFlags;
-
-  /// Raw Validity Flags — date, time and fully-resolved bits.
-  final int validityFlags;
-
-  /// Raw Lat/Lon Flags. Bit 0 **set** means the coordinates are invalid.
-  final int latLonFlags;
-
-  final int satellites;
-
-  final double latitude;
-  final double longitude;
-
-  /// Height above the WGS84 ellipsoid. Not the same datum as [mslAltitudeM],
-  /// and the two can differ by tens of metres.
-  final double wgsAltitudeM;
-
-  /// Height above mean sea level — the figure that matches a map.
-  final double mslAltitudeM;
-
-  final double horizontalAccuracyM;
-  final double verticalAccuracyM;
-
-  final double speedMps;
-  final double headingDegrees;
-  final double speedAccuracyMps;
-  final double headingAccuracyDegrees;
-
-  /// Position dilution of precision. Lower is better; usually tracks the
-  /// satellite count.
-  final double pdop;
 
   /// Measured acceleration in g, from the device's own IMU rather than
   /// differentiated from position.
@@ -250,66 +142,4 @@ class RaceBoxData {
 
   /// Supply voltage, on a Micro. `0x79` is 12.1 V.
   double get inputVoltage => batteryByte / 10;
-
-  /// Whether the receiver reports a good location solution.
-  ///
-  /// The spec's own recommendation, and stricter than reading [fixStatus]
-  /// alone: a 3D fix **and** the fix-OK bit. A 2D fix has no usable altitude
-  /// and is not what a lap timer should trust.
-  bool get hasValidFix =>
-      fixStatus == RaceBoxFixStatus.fix3d &&
-      (fixStatusFlags & RaceBoxFlags.fixOk) != 0;
-
-  /// Whether the coordinates in this packet may be used.
-  ///
-  /// Separate from [hasValidFix] because the receiver can invalidate the
-  /// coordinates on their own flag while still claiming a fix.
-  bool get hasValidPosition =>
-      hasValidFix && (latLonFlags & RaceBoxFlags.coordinatesInvalid) == 0;
-
-  double get speedMph => speedMps * 2.236936292;
-
-  double get speedKph => speedMps * 3.6;
-
-  static DateTime? _readTimestamp(ByteData view) {
-    final int year = view.getUint16(RaceBoxDataOffsets.year, Endian.little);
-    // Before a fix the date fields read as zeroes or an epoch default, and a
-    // timestamp from those is worse than none.
-    if (year < 2000 || year > 2200) return null;
-
-    final DateTime whole = DateTime.utc(
-      year,
-      view.getUint8(RaceBoxDataOffsets.month),
-      view.getUint8(RaceBoxDataOffsets.day),
-      view.getUint8(RaceBoxDataOffsets.hour),
-      view.getUint8(RaceBoxDataOffsets.minute),
-      view.getUint8(RaceBoxDataOffsets.second),
-    );
-
-    // **The second fields alone are not a timestamp for a 25 Hz stream.** They
-    // name the second the fix belongs to; `nano` says where inside it, and
-    // without that every packet in a second decodes to the same instant. A
-    // consumer timing laps then cannot tell twenty-five distinct positions
-    // apart, and one that rejects non-advancing timestamps as duplicates
-    // throws twenty-four of them away.
-    //
-    // Signed, and genuinely negative in practice: the receiver rounds the
-    // second to nearest, so a fix just before a tick is reported as the next
-    // second minus a fraction.
-    final int nanos = view.getInt32(
-      RaceBoxDataOffsets.nanoseconds,
-      Endian.little,
-    );
-    // Documented range is ±1e9. Anything outside it is an unresolved clock
-    // rather than a fraction, and shifting the whole second by it would be
-    // worse than ignoring it.
-    if (nanos <= -1000000000 || nanos >= 1000000000) return whole;
-
-    return whole.add(Duration(microseconds: (nanos / 1000).round()));
-  }
-
-  @override
-  String toString() =>
-      'RaceBoxData(${fixStatus.name}, $latitude, $longitude, '
-      '${speedMph.toStringAsFixed(1)} mph)';
 }

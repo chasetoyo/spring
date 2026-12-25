@@ -1,0 +1,22 @@
+name: ubx_gnss
+description: UBX framing, shared fix fields and the streaming client behind every u-blox based GNSS logger.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.8.1
+  flutter: ">=1.17.0"
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+  ble_core:
+    path: ../ble_core
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
