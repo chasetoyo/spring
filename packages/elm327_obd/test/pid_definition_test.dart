@@ -20,6 +20,15 @@ void main() {
       expect(definition.decodeBytes([0x3C]), 20);
     });
 
+    test('standard oil temperature matches the hand-written decoder', () {
+      final definition = PidDefinition.standardCatalogue.firstWhere(
+        (d) => d.name == 'Engine Oil Temperature',
+      );
+      expect(definition.requestHex, StandardPids.engineOilTemp.requestHex);
+      expect(definition.decodeBytes([0x5A]), 50);
+      expect(StandardPids.engineOilTemp.decode([0x5A]), 50);
+    });
+
     test('reads a signed two-byte value as two\'s complement', () {
       const definition = PidDefinition(
         name: 'Oil Temp',
