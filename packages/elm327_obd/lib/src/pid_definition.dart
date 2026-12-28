@@ -36,6 +36,7 @@ class PidDefinition {
     this.header,
     this.minInterval = Duration.zero,
     this.sharedOnly = false,
+    this.alternatePidBytes,
   });
 
   factory PidDefinition.fromJson(Map<String, Object?> json) {
@@ -53,6 +54,10 @@ class PidDefinition {
         milliseconds: (json['min_interval_ms'] as num?)?.toInt() ?? 0,
       ),
       sharedOnly: (json['shared_only'] as bool?) ?? false,
+      alternatePidBytes: switch (json['alternate_pid']) {
+        final String hex => parsePidHex(hex),
+        _ => null,
+      },
     );
   }
 
@@ -94,6 +99,29 @@ class PidDefinition {
   /// of its own, so adding it never slows the channels that matter more. A
   /// poller given nothing else still polls it.
   final bool sharedOnly;
+
+  /// A second PID that carries the same value in the same form, for the few
+  /// readings the standard lets a car report under either. `PidPoller` turns
+  /// to it when the vehicle refuses [pidBytes].
+  final List<int>? alternatePidBytes;
+
+  /// This channel read through [alternatePidBytes], or null without one.
+  PidDefinition? get alternate => switch (alternatePidBytes) {
+    final List<int> bytes => PidDefinition(
+      name: name,
+      unit: unit,
+      mode: mode,
+      pidBytes: bytes,
+      byteCount: byteCount,
+      signed: signed,
+      scale: scale,
+      offset: offset,
+      header: header,
+      minInterval: minInterval,
+      sharedOnly: sharedOnly,
+    ),
+    null => null,
+  };
 
   /// How many data bytes a vehicle sends for this PID, or null when it cannot
   /// share a request.
@@ -172,6 +200,8 @@ class PidDefinition {
     if (header != null) 'header': header,
     'min_interval_ms': minInterval.inMilliseconds,
     if (sharedOnly) 'shared_only': true,
+    if (alternatePidBytes case final bytes?)
+      'alternate_pid': formatPidHex(bytes),
   };
 
   PidDefinition copyWith({String? name, Duration? minInterval}) {
@@ -187,6 +217,7 @@ class PidDefinition {
       header: header,
       minInterval: minInterval ?? this.minInterval,
       sharedOnly: sharedOnly,
+      alternatePidBytes: alternatePidBytes,
     );
   }
 
@@ -292,6 +323,8 @@ class PidDefinition {
       minInterval: Duration(seconds: 30),
       sharedOnly: true,
     ),
+    // A second request's worth, read a few times a second so that RPM and
+    // throttle keep most of the link.
     PidDefinition(
       name: 'Timing Advance (deg)',
       unit: 'deg',
@@ -299,6 +332,7 @@ class PidDefinition {
       pidBytes: <int>[0x0E],
       scale: 0.5,
       offset: -64,
+      minInterval: Duration(milliseconds: 250),
       sharedOnly: true,
     ),
     PidDefinition(
@@ -306,17 +340,49 @@ class PidDefinition {
       unit: 'kPa',
       mode: 0x01,
       pidBytes: <int>[0x0B],
-      minInterval: Duration(milliseconds: 500),
+      minInterval: Duration(milliseconds: 250),
+      sharedOnly: true,
+    ),
+    // Both ratios arrive as lambda, scaled here for petrol: 1.0 is 14.7.
+    PidDefinition(
+      name: 'Air-Fuel Ratio',
+      unit: '',
+      mode: 0x01,
+      pidBytes: <int>[0x24],
+      alternatePidBytes: <int>[0x34],
+      byteCount: 2,
+      scale: 14.7 * 2 / 65536,
+      minInterval: Duration(milliseconds: 250),
       sharedOnly: true,
     ),
     PidDefinition(
-      name: 'Target Lambda',
+      name: 'Target Air-Fuel Ratio',
       unit: '',
       mode: 0x01,
       pidBytes: <int>[0x44],
       byteCount: 2,
-      scale: 2 / 65536,
+      scale: 14.7 * 2 / 65536,
+      minInterval: Duration(milliseconds: 250),
+      sharedOnly: true,
+    ),
+    PidDefinition(
+      name: 'Short Fuel Trim Bank 1 (%)',
+      unit: '%',
+      mode: 0x01,
+      pidBytes: <int>[0x06],
+      scale: 100 / 128,
+      offset: -100,
       minInterval: Duration(milliseconds: 500),
+      sharedOnly: true,
+    ),
+    PidDefinition(
+      name: 'Long Fuel Trim Bank 1 (%)',
+      unit: '%',
+      mode: 0x01,
+      pidBytes: <int>[0x07],
+      scale: 100 / 128,
+      offset: -100,
+      minInterval: Duration(seconds: 5),
       sharedOnly: true,
     ),
     PidDefinition(
@@ -359,7 +425,7 @@ class PidDefinition {
 
   /// What to poll when nobody has chosen.
   static List<PidDefinition> get defaultSelection => standardCatalogue
-      .where((d) => !_offByDefault.contains(d.name))
+      .where((d) => d.name != 'Vehicle Speed (km/h)')
       .toList(growable: false);
 }
 
@@ -382,14 +448,6 @@ List<int> parsePidHex(String hex) {
 String formatPidHex(List<int> bytes) =>
     bytes.map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase()).join();
 
-/// Offered, but only polled once someone asks for them.
-const Set<String> _offByDefault = <String>{
-  'Vehicle Speed (km/h)',
-  'Timing Advance (deg)',
-  'Manifold Pressure (kPa)',
-  'Target Lambda',
-};
-
 /// Data bytes per Mode 01 PID, from SAE J1979. PIDs that are missing here are
 /// polled one at a time.
 const Map<int, int> _mode01Widths = <int, int>{
@@ -406,9 +464,11 @@ const Map<int, int> _mode01Widths = <int, int>{
   0x11: 1, // Throttle position
   0x1F: 2, // Run time
   0x23: 2, // Fuel rail pressure
+  0x24: 4, // Air-fuel sensor 1, with voltage
   0x2C: 1, 0x2D: 1, 0x2E: 1, // EGR and purge
   0x2F: 1, // Fuel level
   0x33: 1, // Barometric pressure
+  0x34: 4, // Air-fuel sensor 1, with current
   0x3C: 2, 0x3D: 2, 0x3E: 2, 0x3F: 2, // Catalyst temperatures
   0x42: 2, // Module voltage
   0x43: 2, // Absolute load

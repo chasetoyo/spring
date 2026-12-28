@@ -57,6 +57,7 @@ class SimulatedCar implements Elm327Transport {
   }
 
   static int _width(int pid) => PidDefinition.standardCatalogue
+      .expand((d) => [d, ?d.alternate])
       .firstWhere((d) => d.pidBytes.single == pid)
       .sharedWidth!;
 }
@@ -134,7 +135,7 @@ void main() {
         expect(run.counts.keys, unorderedEquals(everything.map((d) => d.name)));
         expect(run.poller.skipped, isEmpty);
         for (final name in fast) {
-          expect(run.counts[name], greaterThan(before * 3), reason: name);
+          expect(run.counts[name], greaterThan(before * 2), reason: name);
         }
       },
     );
@@ -184,6 +185,21 @@ void main() {
         ]);
         expect(run.poller.skipped, isEmpty);
         expect(car.requests.last.length, greaterThan(4));
+      },
+    );
+
+    test(
+      'turns to the other air-fuel request when the first is refused',
+      () async {
+        final car = SimulatedCar(missing: {0x24});
+        final run = await pollForAMinute(car, everything);
+
+        expect(run.poller.retired, isEmpty);
+        expect(run.counts['Air-Fuel Ratio'], greaterThan(100));
+
+        final neither = SimulatedCar(missing: {0x24, 0x34});
+        final without = await pollForAMinute(neither, everything);
+        expect(without.poller.retired.map((d) => d.name), ['Air-Fuel Ratio']);
       },
     );
 
@@ -271,15 +287,24 @@ void main() {
     expect(decode('Reference Torque (Nm)', [0x00, 0xFA]), 250);
     expect(decode('Timing Advance (deg)', [0x80]), 0);
     expect(decode('Manifold Pressure (kPa)', [101]), 101);
-    expect(decode('Target Lambda', [0x80, 0x00]), 1);
+    expect(decode('Air-Fuel Ratio', [0x80, 0, 0, 0]), closeTo(14.7, 1e-9));
+    expect(decode('Target Air-Fuel Ratio', [0x6C, 0xCD]), closeTo(12.5, 0.01));
+    expect(decode('Short Fuel Trim Bank 1 (%)', [0x80]), 0);
+    expect(decode('Long Fuel Trim Bank 1 (%)', [0x70]), -12.5);
     expect(decode('Battery Voltage (V)', [0x36, 0xB0]), closeTo(14, 1e-9));
     expect(decode('Outside Air Temp (C)', [60]), 20);
     expect(decode('Barometric Pressure (kPa)', [101]), 101);
   });
 
-  test('shared_only survives json', () {
+  test('shared_only and the alternate survive json', () {
     final extra = named('Timing Advance (deg)');
     expect(PidDefinition.fromJson(extra.toJson()).sharedOnly, isTrue);
+    expect(
+      PidDefinition.fromJson(
+        named('Air-Fuel Ratio').toJson(),
+      ).alternatePidBytes,
+      [0x34],
+    );
     expect(
       PidDefinition.fromJson(named('Engine RPM').toJson()).sharedOnly,
       isFalse,

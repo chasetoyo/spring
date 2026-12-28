@@ -137,7 +137,7 @@ class PidPoller {
             value = await _query(entry.definition);
           } on Elm327Exception {
             entry.failures++;
-            if (entry.failures >= maxConsecutiveFailures) entry.retired = true;
+            if (entry.failures >= maxConsecutiveFailures) entry.giveUp();
             continue;
           }
           entry.failures = 0;
@@ -276,7 +276,7 @@ enum _Sharing {
 class _Entry {
   _Entry(this.definition);
 
-  final PidDefinition definition;
+  PidDefinition definition;
   DateTime? lastAttempt;
   int failures = 0;
   bool hasAnswered = false;
@@ -286,6 +286,17 @@ class _Entry {
     final last = lastAttempt;
     if (last == null) return true;
     return at.difference(last) >= definition.minInterval;
+  }
+
+  /// Turns to the channel's other PID if it has one, else retires it.
+  void giveUp() {
+    final alternate = hasAnswered ? null : definition.alternate;
+    if (alternate == null) {
+      retired = true;
+      return;
+    }
+    definition = alternate;
+    failures = 0;
   }
 
   bool get isFast => definition.minInterval == Duration.zero;
