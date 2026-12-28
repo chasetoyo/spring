@@ -15,4 +15,4 @@ export 'src/ble_exception.dart';
 export 'src/ble_uuid.dart';
 export 'src/device_information.dart';
 export 'src/device_profile.dart';
-export 'src/flutter_blue_plus_backend.dart';
+export 'src/flutter_blue_plus_backend.dart' show FlutterBluePlusBackend;
