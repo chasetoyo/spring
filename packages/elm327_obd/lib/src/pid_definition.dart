@@ -274,6 +274,24 @@ class PidDefinition {
       scale: 100 / 255,
       sharedOnly: true,
     ),
+    // A share of the reference torque below. The two and engine speed give power.
+    PidDefinition(
+      name: 'Engine Torque (%)',
+      unit: '%',
+      mode: 0x01,
+      pidBytes: <int>[0x62],
+      offset: -125,
+      sharedOnly: true,
+    ),
+    PidDefinition(
+      name: 'Reference Torque (Nm)',
+      unit: 'Nm',
+      mode: 0x01,
+      pidBytes: <int>[0x63],
+      byteCount: 2,
+      minInterval: Duration(seconds: 30),
+      sharedOnly: true,
+    ),
     PidDefinition(
       name: 'Timing Advance (deg)',
       unit: 'deg',
@@ -341,7 +359,7 @@ class PidDefinition {
 
   /// What to poll when nobody has chosen.
   static List<PidDefinition> get defaultSelection => standardCatalogue
-      .where((d) => d.name != 'Vehicle Speed (km/h)')
+      .where((d) => !_offByDefault.contains(d.name))
       .toList(growable: false);
 }
 
@@ -363,6 +381,14 @@ List<int> parsePidHex(String hex) {
 
 String formatPidHex(List<int> bytes) =>
     bytes.map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase()).join();
+
+/// Offered, but only polled once someone asks for them.
+const Set<String> _offByDefault = <String>{
+  'Vehicle Speed (km/h)',
+  'Timing Advance (deg)',
+  'Manifold Pressure (kPa)',
+  'Target Lambda',
+};
 
 /// Data bytes per Mode 01 PID, from SAE J1979. PIDs that are missing here are
 /// polled one at a time.
@@ -395,4 +421,5 @@ const Map<int, int> _mode01Widths = <int, int>{
   0x5C: 1, // Oil temperature
   0x5E: 2, // Fuel rate
   0x61: 1, 0x62: 1, // Demanded and actual torque
+  0x63: 2, // Reference torque
 };
