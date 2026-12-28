@@ -205,9 +205,9 @@ void main() {
 
     test('an extra polled by itself is never left out', () async {
       final run = await pollForAMinute(SimulatedCar(protocol: '3'), [
-        named('Accelerator Pedal (%)'),
+        named('Engine Torque (%)'),
       ]);
-      expect(run.counts['Accelerator Pedal (%)'], greaterThan(100));
+      expect(run.counts['Engine Torque (%)'], greaterThan(100));
     });
 
     test(

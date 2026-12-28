@@ -191,20 +191,18 @@ void main() {
     });
   });
 
-  test('the default selection leaves vehicle speed out', () {
-    // GPS measures road speed better than the drivetrain reports it, and
-    // RaceRender already has a Speed column of its own.
-    expect(
-      PidDefinition.standardCatalogue.any(
-        (d) => d.name == 'Vehicle Speed (km/h)',
-      ),
-      isTrue,
+  test('vehicle speed rides in the same request as engine speed', () {
+    // The gear is worked out from the two, so they have to be read together.
+    final speed = PidDefinition.defaultSelection.firstWhere(
+      (d) => d.name == 'Vehicle Speed (km/h)',
     );
+    expect(speed.minInterval, Duration.zero);
+    expect(speed.sharedOnly, isTrue);
     expect(
-      PidDefinition.defaultSelection.any(
-        (d) => d.name == 'Vehicle Speed (km/h)',
+      PidDefinition.defaultSelection.where(
+        (d) => d.minInterval == Duration.zero,
       ),
-      isFalse,
+      hasLength(maxCombinedPids),
     );
   });
 }

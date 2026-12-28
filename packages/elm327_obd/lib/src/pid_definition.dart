@@ -303,6 +303,16 @@ class PidDefinition {
       mode: 0x01,
       pidBytes: <int>[0x49],
       scale: 100 / 255,
+      minInterval: Duration(milliseconds: 250),
+      sharedOnly: true,
+    ),
+    // GPS is the better measure of road speed. This one is read at the same
+    // instant as engine speed, which is what gives the gear away.
+    PidDefinition(
+      name: 'Vehicle Speed (km/h)',
+      unit: 'km/h',
+      mode: 0x01,
+      pidBytes: <int>[0x0D],
       sharedOnly: true,
     ),
     // A share of the reference torque below. The two and engine speed give power.
@@ -412,21 +422,10 @@ class PidDefinition {
       minInterval: Duration(seconds: 30),
       sharedOnly: true,
     ),
-    // Present so it can be enabled deliberately, absent from [defaultSelection]
-    // because GPS measures road speed better than the drivetrain reports it.
-    PidDefinition(
-      name: 'Vehicle Speed (km/h)',
-      unit: 'km/h',
-      mode: 0x01,
-      pidBytes: <int>[0x0D],
-      minInterval: Duration(seconds: 1),
-    ),
   ];
 
   /// What to poll when nobody has chosen.
-  static List<PidDefinition> get defaultSelection => standardCatalogue
-      .where((d) => d.name != 'Vehicle Speed (km/h)')
-      .toList(growable: false);
+  static List<PidDefinition> get defaultSelection => standardCatalogue;
 }
 
 /// Parses `'221E1C'` into `[0x22, 0x1E, 0x1C]`… minus the mode, which is
