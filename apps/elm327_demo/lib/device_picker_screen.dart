@@ -70,6 +70,9 @@ class _DevicePickerScreenState extends State<DevicePickerScreen> {
     final client = Elm327BleClient(
       backend: widget.backend,
       deviceId: device.id,
+      profile: dauntlessProfile.matches(device)
+          ? dauntlessProfile
+          : elm327Profile,
     );
     try {
       await client.connect();

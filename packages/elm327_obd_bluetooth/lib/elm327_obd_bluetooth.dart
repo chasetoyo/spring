@@ -13,3 +13,4 @@ export 'package:ble_core/ble_core.dart';
 export 'package:elm327_obd/elm327_obd.dart';
 
 export 'src/bluetooth_transport.dart';
+export 'src/dauntless.dart';

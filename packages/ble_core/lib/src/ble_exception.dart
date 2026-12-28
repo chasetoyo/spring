@@ -29,6 +29,15 @@ class BleConnectionException extends BleException {
   BleConnectionException(super.message);
 }
 
+/// The device accepted the link and then refused to talk, because the phone is
+/// not paired with it.
+///
+/// Retrying alone does not help: the device has to be put into pairing mode,
+/// or a stale pairing forgotten in system settings, first.
+class BlePairingRequiredException extends BleConnectionException {
+  BlePairingRequiredException(super.message);
+}
+
 /// The device connected but does not expose the GATT profile we asked for.
 ///
 /// Usually a wrong [BleException]-adjacent assumption rather than a fault:

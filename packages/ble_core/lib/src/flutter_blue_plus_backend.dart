@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 // Prefixed because permission_handler's `openAppSettings` is a bare top-level
 // function that would otherwise be shadowed by this class's method of the
@@ -224,9 +225,7 @@ class FlutterBluePlusBackend implements BleBackend {
         'Timed out connecting to $deviceId after ${timeout.inSeconds}s',
       );
     } on FlutterBluePlusException catch (error) {
-      throw BleConnectionException(
-        'Could not connect to $deviceId: ${error.description ?? error.code}',
-      );
+      throw bleFailureFrom(error, 'Could not connect to $deviceId');
     }
 
     try {
@@ -342,6 +341,32 @@ class FlutterBluePlusBackend implements BleBackend {
   }
 }
 
+/// Translates a vendor failure, separating out a device the phone is not
+/// paired with.
+///
+/// 5 and 15 are the Bluetooth spec's own "insufficient authentication" and
+/// "insufficient encryption", which both platforms pass through. 137 is
+/// Android's failed pairing. 14 is iOS holding a pairing the device has since
+/// cleared, and only means that while connecting: anywhere else it is the
+/// spec's "unlikely error".
+@visibleForTesting
+BleConnectionException bleFailureFrom(
+  FlutterBluePlusException error,
+  String what,
+) {
+  final String message = '$what: ${error.description ?? error.code}';
+  final bool unpaired = switch (error.platform) {
+    ErrorPlatform.android => const <int>{5, 15, 137}.contains(error.code),
+    ErrorPlatform.apple =>
+      const <int>{5, 15}.contains(error.code) ||
+          (error.code == 14 && error.function == 'connect'),
+    _ => false,
+  };
+  return unpaired
+      ? BlePairingRequiredException(message)
+      : BleConnectionException(message);
+}
+
 bool _uuidEquals(Guid guid, String uuid) => bleUuidEquals(guid.str, uuid);
 
 /// Every service and characteristic a device carries, with the properties that
@@ -432,7 +457,11 @@ class _FbpConnection implements BleConnection {
           BleConnectionState.disconnected,
       });
     });
-    await _notifyCharacteristic.setNotifyValue(true);
+    try {
+      await _notifyCharacteristic.setNotifyValue(true);
+    } on FlutterBluePlusException catch (error) {
+      throw bleFailureFrom(error, 'Could not subscribe to $deviceId');
+    }
     _emit(BleConnectionState.connected);
   }
 
@@ -494,9 +523,7 @@ class _FbpConnection implements BleConnection {
     try {
       await characteristic.write(bytes, withoutResponse: withoutResponse);
     } on FlutterBluePlusException catch (error) {
-      throw BleConnectionException(
-        'Write to $deviceId failed: ${error.description ?? error.code}',
-      );
+      throw bleFailureFrom(error, 'Write to $deviceId failed');
     }
   }
 
@@ -519,9 +546,9 @@ class _FbpConnection implements BleConnection {
     try {
       return await characteristic.read();
     } on FlutterBluePlusException catch (error) {
-      throw BleConnectionException(
-        'Read of $characteristicUuid on $deviceId failed: '
-        '${error.description ?? error.code}',
+      throw bleFailureFrom(
+        error,
+        'Read of $characteristicUuid on $deviceId failed',
       );
     }
   }

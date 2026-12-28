@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:ble_core/ble_core.dart';
 import 'package:elm327_obd/elm327_obd.dart';
 
+import 'dauntless.dart';
+
 /// The GATT profile of a BLE serial-bridge OBD-II adapter.
 ///
 /// Many budget adapters — including some Veepeak OBDCheck BLE/BLE+ units —
@@ -138,6 +140,7 @@ class Elm327BleClient implements BleDeviceClient {
     // folded into it: "the radio link is open" and "the adapter session is
     // configured" are different facts, and a RaceBox has only the first.
     await client.connect();
+    if (_profile == dauntlessProfile) await startDauntlessSession(client);
   }
 
   @override
