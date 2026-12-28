@@ -19,8 +19,8 @@ final profile = findVehicleProfile(
   year: 2023,
 );
 if (profile != null) {
-  final oilTemp = profile.pidSet.pids.firstWhere((p) => p.name == 'Engine Oil Temperature');
-  final value = await client.queryCustomPid(oilTemp);
+  final fuelLevel = profile.pidSet.pids.firstWhere((p) => p.name.startsWith('Fuel Level'));
+  final value = await client.queryCustomPid(fuelLevel);
 }
 ```
 
@@ -44,13 +44,14 @@ can be a subset of `pidSet`: a PID whose decode `PidDefinition` cannot express
   (`toyotaProfiles`) and `subaru.dart` (`subaruProfiles`) both resolve to
   the same shared `PidSet` in `src/gr86_brz_pids.dart`, since the two cars
   are mechanically identical rebadges of one platform. Currently covers
-  Mode $21 (manufacturer-specific data) engine oil temperature and fuel
-  level — **community-reverse-engineered, not from an official service
-  manual, and only independently confirmed on Gen 1 (2013-2020 FA20) cars
-  so far** — see the doc comments in `src/gr86_brz_pids.dart` for sourcing,
-  confidence level per PID, and how to verify against your specific Gen 2
-  vehicle (e.g. via the demo app's terminal screen: send the raw request
-  and inspect what comes back).
+  Mode $21 (manufacturer-specific data) fuel level —
+  **community-reverse-engineered, not from an official service manual, and
+  not confirmed on a Gen 2 car** — see the doc comments in
+  `src/gr86_brz_pids.dart` for sourcing, confidence level per PID, and how
+  to verify against your specific Gen 2 vehicle (e.g. via the demo app's
+  terminal screen: send the raw request and inspect what comes back).
+  Oil temperature is not here: use the standard `015C`, which a BRZ
+  answered while refusing the Mode $21 request.
 - `subaru.dart` also exports `subaruWrxStiPids` — a separate, older Mode 22
   starter catalog for MY05+ WRX/STI-generation ECUs (SSM-over-OBD), kept
   as-is; likewise flagged as needing verification against your specific

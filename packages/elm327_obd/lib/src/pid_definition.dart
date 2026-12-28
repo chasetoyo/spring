@@ -170,7 +170,7 @@ class PidDefinition {
   @override
   String toString() => 'PidDefinition($name, $requestHex)';
 
-  /// The Mode 01 channels a consumer app can assume any OBD-II vehicle has.
+  /// The Mode 01 channels a consumer app can offer for any OBD-II vehicle.
   ///
   /// The same set as [StandardPids], restated declaratively so a standard
   /// channel and a hand-entered one travel the same code path — there is no
@@ -221,6 +221,16 @@ class PidDefinition {
       unit: 'C',
       mode: 0x01,
       pidBytes: <int>[0x0F],
+      offset: -40,
+      minInterval: Duration(seconds: 5),
+    ),
+    // Not every car implements this one; PidPoller retires it on those that
+    // do not.
+    PidDefinition(
+      name: 'Engine Oil Temperature',
+      unit: 'C',
+      mode: 0x01,
+      pidBytes: <int>[0x5C],
       offset: -40,
       minInterval: Duration(seconds: 5),
     ),
