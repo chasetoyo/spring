@@ -266,6 +266,9 @@ void main() {
     num decode(String name, List<int> bytes) => named(name).decodeBytes(bytes);
 
     expect(decode('Accelerator Pedal (%)', [0xFF]), closeTo(100, 1e-9));
+    expect(decode('Engine Torque (%)', [225]), 100);
+    expect(decode('Engine Torque (%)', [100]), -25);
+    expect(decode('Reference Torque (Nm)', [0x00, 0xFA]), 250);
     expect(decode('Timing Advance (deg)', [0x80]), 0);
     expect(decode('Manifold Pressure (kPa)', [101]), 101);
     expect(decode('Target Lambda', [0x80, 0x00]), 1);
