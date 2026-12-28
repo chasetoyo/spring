@@ -35,6 +35,7 @@ class PidDefinition {
     this.offset = 0,
     this.header,
     this.minInterval = Duration.zero,
+    this.sharedOnly = false,
   });
 
   factory PidDefinition.fromJson(Map<String, Object?> json) {
@@ -51,6 +52,7 @@ class PidDefinition {
       minInterval: Duration(
         milliseconds: (json['min_interval_ms'] as num?)?.toInt() ?? 0,
       ),
+      sharedOnly: (json['shared_only'] as bool?) ?? false,
     );
   }
 
@@ -85,6 +87,25 @@ class PidDefinition {
   /// costs every other channel. Coolant temperature moves over minutes and
   /// does not deserve the same share of a slow link as throttle position.
   final Duration minInterval;
+
+  /// Whether this is only worth polling when it can share a request.
+  ///
+  /// `PidPoller` leaves it out on a link where every channel costs a request
+  /// of its own, so adding it never slows the channels that matter more. A
+  /// poller given nothing else still polls it.
+  final bool sharedOnly;
+
+  /// How many data bytes a vehicle sends for this PID, or null when it cannot
+  /// share a request.
+  ///
+  /// A combined reply is one run of bytes with nothing between the values, so
+  /// a PID can only be in one if its full width is known. That is the width
+  /// the standard gives it, not [byteCount], which may read just part of it.
+  int? get sharedWidth {
+    if (mode != 0x01 || pidBytes.length != 1 || header != null) return null;
+    final width = _mode01Widths[pidBytes.single];
+    return width != null && byteCount <= width ? width : null;
+  }
 
   /// The hex the adapter is actually sent, e.g. `'010C'`.
   String get requestHex => buildObdRequest(mode, pidBytes);
@@ -150,6 +171,7 @@ class PidDefinition {
     'offset': offset,
     if (header != null) 'header': header,
     'min_interval_ms': minInterval.inMilliseconds,
+    if (sharedOnly) 'shared_only': true,
   };
 
   PidDefinition copyWith({String? name, Duration? minInterval}) {
@@ -164,6 +186,7 @@ class PidDefinition {
       offset: offset,
       header: header,
       minInterval: minInterval ?? this.minInterval,
+      sharedOnly: sharedOnly,
     );
   }
 
@@ -242,6 +265,69 @@ class PidDefinition {
       scale: 100 / 255,
       minInterval: Duration(seconds: 30),
     ),
+    // Extras, polled only where a request can carry several channels at once.
+    PidDefinition(
+      name: 'Accelerator Pedal (%)',
+      unit: '%',
+      mode: 0x01,
+      pidBytes: <int>[0x49],
+      scale: 100 / 255,
+      sharedOnly: true,
+    ),
+    PidDefinition(
+      name: 'Timing Advance (deg)',
+      unit: 'deg',
+      mode: 0x01,
+      pidBytes: <int>[0x0E],
+      scale: 0.5,
+      offset: -64,
+      sharedOnly: true,
+    ),
+    PidDefinition(
+      name: 'Manifold Pressure (kPa)',
+      unit: 'kPa',
+      mode: 0x01,
+      pidBytes: <int>[0x0B],
+      minInterval: Duration(milliseconds: 500),
+      sharedOnly: true,
+    ),
+    PidDefinition(
+      name: 'Target Lambda',
+      unit: '',
+      mode: 0x01,
+      pidBytes: <int>[0x44],
+      byteCount: 2,
+      scale: 2 / 65536,
+      minInterval: Duration(milliseconds: 500),
+      sharedOnly: true,
+    ),
+    PidDefinition(
+      name: 'Battery Voltage (V)',
+      unit: 'V',
+      mode: 0x01,
+      pidBytes: <int>[0x42],
+      byteCount: 2,
+      scale: 0.001,
+      minInterval: Duration(seconds: 10),
+      sharedOnly: true,
+    ),
+    PidDefinition(
+      name: 'Outside Air Temp (C)',
+      unit: 'C',
+      mode: 0x01,
+      pidBytes: <int>[0x46],
+      offset: -40,
+      minInterval: Duration(seconds: 30),
+      sharedOnly: true,
+    ),
+    PidDefinition(
+      name: 'Barometric Pressure (kPa)',
+      unit: 'kPa',
+      mode: 0x01,
+      pidBytes: <int>[0x33],
+      minInterval: Duration(seconds: 30),
+      sharedOnly: true,
+    ),
     // Present so it can be enabled deliberately, absent from [defaultSelection]
     // because GPS measures road speed better than the drivetrain reports it.
     PidDefinition(
@@ -277,3 +363,36 @@ List<int> parsePidHex(String hex) {
 
 String formatPidHex(List<int> bytes) =>
     bytes.map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase()).join();
+
+/// Data bytes per Mode 01 PID, from SAE J1979. PIDs that are missing here are
+/// polled one at a time.
+const Map<int, int> _mode01Widths = <int, int>{
+  0x04: 1, // Engine load
+  0x05: 1, // Coolant temperature
+  0x06: 1, 0x07: 1, 0x08: 1, 0x09: 1, // Fuel trims
+  0x0A: 1, // Fuel pressure
+  0x0B: 1, // Manifold pressure
+  0x0C: 2, // Engine speed
+  0x0D: 1, // Vehicle speed
+  0x0E: 1, // Timing advance
+  0x0F: 1, // Intake air temperature
+  0x10: 2, // Mass air flow
+  0x11: 1, // Throttle position
+  0x1F: 2, // Run time
+  0x23: 2, // Fuel rail pressure
+  0x2C: 1, 0x2D: 1, 0x2E: 1, // EGR and purge
+  0x2F: 1, // Fuel level
+  0x33: 1, // Barometric pressure
+  0x3C: 2, 0x3D: 2, 0x3E: 2, 0x3F: 2, // Catalyst temperatures
+  0x42: 2, // Module voltage
+  0x43: 2, // Absolute load
+  0x44: 2, // Commanded equivalence ratio
+  0x45: 1, // Relative throttle position
+  0x46: 1, // Ambient air temperature
+  0x47: 1, 0x48: 1, 0x49: 1, 0x4A: 1, 0x4B: 1, 0x4C: 1, // Throttle and pedal
+  0x52: 1, // Ethanol
+  0x5A: 1, // Relative pedal position
+  0x5C: 1, // Oil temperature
+  0x5E: 2, // Fuel rate
+  0x61: 1, 0x62: 1, // Demanded and actual torque
+};

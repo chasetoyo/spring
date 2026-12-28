@@ -4,7 +4,9 @@ import 'at_commands.dart';
 import 'custom_pid.dart';
 import 'dtc.dart';
 import 'errors.dart';
+import 'obd_request.dart';
 import 'pid.dart';
+import 'pid_definition.dart';
 import 'response.dart';
 import 'transport.dart';
 
@@ -69,6 +71,9 @@ class _Elm327Connection {
   Future<void> dispose() => _subscription.cancel();
 }
 
+/// The most PIDs SAE J1979 allows in one request.
+const int maxCombinedPids = 6;
+
 /// The main entry point for talking to an ELM327 adapter: builds and
 /// sends AT/OBD commands over an [Elm327Transport], serializes them one
 /// at a time (matching the ELM327's own prompt-driven, one-command
@@ -87,6 +92,15 @@ class Elm327Client {
   /// (no successful OBD request has completed since [connect] or the
   /// last [setProtocol] call).
   String? get currentProtocol => _protocolDescription;
+
+  /// Whether the vehicle's protocol lets one request carry several PIDs, or
+  /// null until the first request has found out which protocol it speaks.
+  ///
+  /// Only the CAN protocols do. Knowing that is not a promise that this
+  /// adapter and this car both manage it.
+  bool? get allowsCombinedRequests => _protocolNumber == null
+      ? null
+      : const {'6', '7', '8', '9'}.contains(_protocolNumber);
 
   /// Resets the adapter and applies this library's default session
   /// settings: echo off, linefeeds off, headers off, automatic protocol
@@ -153,6 +167,35 @@ class Elm327Client {
       );
     }
     return pid.decode(frame.sublist(2));
+  }
+
+  /// Requests several Mode 01 PIDs at once and decodes each.
+  ///
+  /// Takes up to [maxCombinedPids] definitions with different PIDs, all with a
+  /// [PidDefinition.sharedWidth]. One the vehicle left out of its reply is
+  /// missing from the result; a reply that cannot be split throws.
+  Future<Map<PidDefinition, num>> queryCombined(
+    List<PidDefinition> definitions,
+  ) async {
+    final widths = <int, int>{
+      for (final definition in definitions)
+        definition.pidBytes.single:
+            definition.sharedWidth ??
+            (throw ArgumentError('$definition cannot share a request')),
+    };
+    if (widths.length != definitions.length ||
+        definitions.length > maxCombinedPids) {
+      throw ArgumentError('Needs 1 to $maxCombinedPids different PIDs');
+    }
+    final raw = await _sendObdCommand(
+      buildObdRequest(0x01, widths.keys.toList()),
+    );
+    final values = parseCombinedResponse(raw, widths);
+    return {
+      for (final definition in definitions)
+        if (values[definition.pidBytes.single] case final bytes?)
+          definition: definition.decodeBytes(bytes),
+    };
   }
 
   /// Requests and decodes one manufacturer-specific PID, temporarily
