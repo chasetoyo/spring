@@ -27,6 +27,9 @@ class AtCommands {
   /// `ATL0`/`ATL1` — linefeeds off/on.
   static String linefeeds(bool on) => 'ATL${on ? 1 : 0}';
 
+  /// `ATS0`/`ATS1` — spaces between the bytes of a reply off/on.
+  static String spaces(bool on) => 'ATS${on ? 1 : 0}';
+
   /// `ATH0`/`ATH1` — display of header bytes off/on.
   static String headers(bool on) => 'ATH${on ? 1 : 0}';
 

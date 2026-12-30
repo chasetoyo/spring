@@ -15,7 +15,7 @@ supply the actual bytes.
 import 'package:elm327_obd/elm327_obd.dart';
 
 final client = Elm327Client(myTransport); // myTransport implements Elm327Transport
-await client.connect(); // ATZ, ATE0, ATL0, ATH0, ATSP0
+await client.connect(); // ATZ, ATE0, ATL0, ATS0, ATH0, ATSP0
 
 final rpm = await client.queryPid(StandardPids.engineRpm);
 final codes = await client.readDtcs();

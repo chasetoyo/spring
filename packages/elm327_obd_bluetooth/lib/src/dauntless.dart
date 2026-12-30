@@ -19,6 +19,9 @@ final DeviceProfile dauntlessProfile = DeviceProfile(
   writeCharacteristicUuid: elm327Profile.writeCharacteristicUuid,
   notifyCharacteristicUuid: elm327Profile.notifyCharacteristicUuid,
   namePattern: dauntlessNamePattern,
+  highPriority: true,
+  // Writes stay acknowledged: an unpaired device refuses them, and only an
+  // acknowledged write reports that.
 );
 
 /// Matches the advertised name, e.g. `DauntlessOBD_1A2B3C`.

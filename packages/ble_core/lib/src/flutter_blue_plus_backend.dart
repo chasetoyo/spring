@@ -270,8 +270,18 @@ class FlutterBluePlusBackend implements BleBackend {
         services: services,
         writeCharacteristic: writeCharacteristic,
         notifyCharacteristic: notifyCharacteristic,
+        unacknowledgedWrites: profile.unacknowledgedWrites,
       );
       await connection.start();
+      if (Platform.isAndroid && profile.highPriority) {
+        // Best-effort, and last because Android changes the interval itself
+        // during service discovery.
+        await device
+            .requestConnectionPriority(
+              connectionPriorityRequest: ConnectionPriority.high,
+            )
+            .catchError((_) {});
+      }
       return connection;
     } catch (_) {
       // A half-open link is worse than none: it holds the device against
@@ -415,10 +425,12 @@ class _FbpConnection implements BleConnection {
     required List<BluetoothService> services,
     required BluetoothCharacteristic writeCharacteristic,
     required BluetoothCharacteristic notifyCharacteristic,
+    required bool unacknowledgedWrites,
   }) : _device = device,
        _services = services,
        _writeCharacteristic = writeCharacteristic,
-       _notifyCharacteristic = notifyCharacteristic;
+       _notifyCharacteristic = notifyCharacteristic,
+       _unacknowledgedWrites = unacknowledgedWrites;
 
   final BluetoothDevice _device;
 
@@ -430,6 +442,7 @@ class _FbpConnection implements BleConnection {
   final List<BluetoothService> _services;
   final BluetoothCharacteristic _writeCharacteristic;
   final BluetoothCharacteristic _notifyCharacteristic;
+  final bool _unacknowledgedWrites;
 
   final StreamController<List<int>> _input =
       StreamController<List<int>>.broadcast();
@@ -487,7 +500,11 @@ class _FbpConnection implements BleConnection {
   BleConnectionState get currentState => _currentState;
 
   @override
-  Future<void> write(List<int> bytes) => _write(_writeCharacteristic, bytes);
+  Future<void> write(List<int> bytes) => _write(
+    _writeCharacteristic,
+    bytes,
+    unacknowledged: _unacknowledgedWrites,
+  );
 
   @override
   Future<void> writeCharacteristic({
@@ -512,14 +529,15 @@ class _FbpConnection implements BleConnection {
 
   Future<void> _write(
     BluetoothCharacteristic characteristic,
-    List<int> bytes,
-  ) async {
+    List<int> bytes, {
+    bool unacknowledged = false,
+  }) async {
     if (!_currentState.isConnected) {
       throw BleConnectionException('Link to $deviceId is not connected');
     }
     final bool withoutResponse =
         characteristic.properties.writeWithoutResponse &&
-        !characteristic.properties.write;
+        (unacknowledged || !characteristic.properties.write);
     try {
       await characteristic.write(bytes, withoutResponse: withoutResponse);
     } on FlutterBluePlusException catch (error) {

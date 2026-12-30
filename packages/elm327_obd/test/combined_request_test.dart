@@ -37,6 +37,10 @@ class SimulatedCar implements Elm327Transport {
   String _answer(String command) {
     if (command == 'ATDPN') return 'A$protocol';
     if (command.startsWith('AT')) return 'OK';
+    // An odd digit at the end is the number of frames to wait for.
+    if (command.length.isOdd) {
+      command = command.substring(0, command.length - 1);
+    }
     requests.add(command);
     now = now.add(roundTrip);
 
