@@ -203,7 +203,13 @@ class PidPoller {
       if (extra != null) continue;
       requests.add(extra = <_Entry>[entry]);
     }
-    return requests;
+
+    // Changing the header costs a round trip, so ask each ECU in one run.
+    final byHeader = <String?, List<List<_Entry>>>{};
+    for (final request in requests) {
+      (byHeader[request.first.definition.header] ??= []).add(request);
+    }
+    return [for (final group in byHeader.values) ...group];
   }
 
   bool _addToExisting(List<List<_Entry>> requests, _Entry entry) {

@@ -31,6 +31,8 @@ const DeviceProfile elm327Profile = DeviceProfile(
   serviceUuid: 'fff0',
   writeCharacteristicUuid: 'fff2',
   notifyCharacteristicUuid: 'fff1',
+  highPriority: true,
+  unacknowledgedWrites: true,
 );
 
 /// [elm327Profile] narrowed to adapters that name themselves Veepeak.
@@ -56,6 +58,8 @@ final DeviceProfile veepeakProfile = DeviceProfile(
   writeCharacteristicUuid: elm327Profile.writeCharacteristicUuid,
   notifyCharacteristicUuid: elm327Profile.notifyCharacteristicUuid,
   namePattern: veepeakNamePattern,
+  highPriority: elm327Profile.highPriority,
+  unacknowledgedWrites: elm327Profile.unacknowledgedWrites,
 );
 
 /// Matches an advertised name that mentions Veepeak, anywhere, in any case.

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'at_commands.dart';
 import 'custom_pid.dart';
@@ -49,8 +50,14 @@ class _Elm327Connection {
     }
     final completer = Completer<String>();
     _pending = completer;
+    final roundTrip = Stopwatch()..start();
     await _transport.write([...command.codeUnits, 0x0D]);
-    return completer.future;
+    final text = await completer.future;
+    developer.log(
+      '$command ${(roundTrip.elapsedMicroseconds / 1000).toStringAsFixed(1)} ms',
+      name: 'elm327',
+    );
+    return text;
   }
 
   void _onData(List<int> chunk) {
@@ -87,6 +94,17 @@ class Elm327Client {
   String? _protocolNumber;
   String? _protocolDescription;
 
+  /// The `ATSH` target in force, or null for the protocol's own default.
+  String? _header;
+
+  /// How many frames each request was answered with, by header and request.
+  final Map<String, int> _replyCounts = {};
+
+  /// Requests in a row that failed with a reply count and worked without.
+  int _refusedCounts = 0;
+
+  static const int _maxRefusedCounts = 2;
+
   /// The human-readable protocol description last reported by `ATDP`
   /// (e.g. `'SAE J1850 VPW'`), or `null` if it has not been queried yet
   /// (no successful OBD request has completed since [connect] or the
@@ -103,23 +121,33 @@ class Elm327Client {
       : const {'6', '7', '8', '9'}.contains(_protocolNumber);
 
   /// Resets the adapter and applies this library's default session
-  /// settings: echo off, linefeeds off, headers off, automatic protocol
-  /// search.
-  Future<void> connect() async {
+  /// settings: echo off, linefeeds off, spaces off, headers off, automatic
+  /// protocol search.
+  Future<void> connect() => _exclusive(() async {
     await _sendCommand(AtCommands.reset);
+    _header = null;
+    _replyCounts.clear();
+    _refusedCounts = 0;
     await _sendCommand(AtCommands.echo(false));
     await _sendCommand(AtCommands.linefeeds(false));
+    try {
+      await _sendCommand(AtCommands.spaces(false));
+    } on Elm327Exception {
+      // Only makes replies shorter. Older adapters lack it.
+    }
     await _sendCommand(AtCommands.headers(false));
     await _sendCommand(AtCommands.setProtocol(null));
-  }
+  });
 
   /// Forces a specific protocol number (see the datasheet's "Selecting
   /// Protocols" section for the 0-C protocol table), or pass `null` to
   /// return to automatic search.
-  Future<void> setProtocol(int? protocolNumber) async {
+  Future<void> setProtocol(int? protocolNumber) => _exclusive(() async {
+    await _useHeader(null);
+    _replyCounts.clear();
     await _sendCommand(AtCommands.setProtocol(protocolNumber));
     await _refreshProtocol();
-  }
+  });
 
   Future<void> _refreshProtocol() async {
     final numberRaw = await _sendCommand(AtCommands.describeProtocolNumber);
@@ -131,20 +159,86 @@ class Elm327Client {
   /// Sends any raw AT or OBD command string and returns the adapter's
   /// raw response text, throwing a typed [Elm327Exception] if the
   /// response is one of the documented error strings.
-  Future<String> sendRawCommand(String command) => _sendCommand(command);
+  Future<String> sendRawCommand(String command) => _exclusive(() async {
+    await _useHeader(null);
+    // It may be a setting that changes who answers.
+    _replyCounts.clear();
+    return _sendCommand(command);
+  });
 
-  Future<String> _sendCommand(String command) {
-    final result = _lastOperation
-        .then((_) => _connection.sendRaw(command))
-        .then((raw) {
-          if (isErrorResponse(raw)) {
-            throw mapErrorResponse(raw);
-          }
-          return raw;
-        });
+  /// Runs [operation] once every earlier one has finished. A query can take
+  /// several commands, and another query's must not land between them.
+  Future<T> _exclusive<T>(Future<T> Function() operation) {
+    final result = _lastOperation.then((_) => operation());
     _lastOperation = result.then((_) {}, onError: (_) {});
     return result;
   }
+
+  Future<String> _sendCommand(String command) async {
+    final raw = await _connection.sendRaw(command);
+    if (isErrorResponse(raw)) throw mapErrorResponse(raw);
+    return raw;
+  }
+
+  /// Addresses the next request to [target], or to every ECU when null.
+  ///
+  /// Left in place afterwards, so a run of requests to one ECU sets it once.
+  Future<void> _useHeader(String? target) async {
+    if (target == _header) return;
+    final header = target ?? _defaultFunctionalHeaderFor(_protocolNumber);
+    if (header == null) return;
+    await _sendCommand(AtCommands.setHeader(header));
+    _header = target;
+  }
+
+  /// Sends one request and parses the reply.
+  ///
+  /// An adapter told how many frames to expect returns as soon as it has
+  /// them, instead of waiting out its timeout for more. The first reply to a
+  /// request gives the number. A counted request that fails is repeated
+  /// without the count, and counting stops if the count is what fails.
+  Future<T> _query<T>(
+    int mode,
+    List<int> pidBytes,
+    T Function(String raw) parse, {
+    String? header,
+  }) async {
+    await _useHeader(header);
+    final request = buildObdRequest(mode, pidBytes);
+    final key = '$header $request';
+    final count = _replyCounts[key];
+    if (count != null) {
+      try {
+        final result = parse(
+          await _sendObdCommand(
+            buildObdRequest(mode, pidBytes, expectedResponseCount: count),
+          ),
+        );
+        _refusedCounts = 0;
+        return result;
+      } on Elm327Exception {
+        _replyCounts.remove(key);
+      }
+    }
+
+    final raw = await _sendObdCommand(request);
+    final result = parse(raw);
+    if (count != null && ++_refusedCounts >= _maxRefusedCounts) {
+      _replyCounts.clear();
+    }
+    if (_refusedCounts < _maxRefusedCounts) {
+      final frames = countReplyFrames(raw);
+      // The count is a single hex digit.
+      if (frames > 0 && frames <= 0xF) _replyCounts[key] = frames;
+    }
+    return result;
+  }
+
+  /// Sends a request whose number of replies can change from one to the next.
+  Future<String> _sendUncounted(String hex) => _exclusive(() async {
+    await _useHeader(null);
+    return _sendObdCommand(hex);
+  });
 
   Future<String> _sendObdCommand(String hex) async {
     final raw = await _sendCommand(hex);
@@ -155,19 +249,20 @@ class Elm327Client {
   }
 
   /// Requests and decodes one standard Mode 01 PID.
-  Future<num> queryPid(Pid pid) async {
-    final raw = await _sendObdCommand(pid.requestHex);
-    final frame = parseObdResponse(raw).firstFrame;
-    final expectedResponseMode = pid.mode + 0x40;
-    if (frame.length < 2 ||
-        frame[0] != expectedResponseMode ||
-        frame[1] != pid.pid) {
-      throw Elm327ProtocolException(
-        'Unexpected response for ${pid.name}: $frame',
-      );
-    }
-    return pid.decode(frame.sublist(2));
-  }
+  Future<num> queryPid(Pid pid) => _exclusive(
+    () => _query(pid.mode, [pid.pid], (raw) {
+      final frame = parseObdResponse(raw).firstFrame;
+      final expectedResponseMode = pid.mode + 0x40;
+      if (frame.length < 2 ||
+          frame[0] != expectedResponseMode ||
+          frame[1] != pid.pid) {
+        throw Elm327ProtocolException(
+          'Unexpected response for ${pid.name}: $frame',
+        );
+      }
+      return pid.decode(frame.sublist(2));
+    }),
+  );
 
   /// Requests several Mode 01 PIDs at once and decodes each.
   ///
@@ -187,10 +282,13 @@ class Elm327Client {
         definitions.length > maxCombinedPids) {
       throw ArgumentError('Needs 1 to $maxCombinedPids different PIDs');
     }
-    final raw = await _sendObdCommand(
-      buildObdRequest(0x01, widths.keys.toList()),
+    final values = await _exclusive(
+      () => _query(
+        0x01,
+        widths.keys.toList(),
+        (raw) => parseCombinedResponse(raw, widths),
+      ),
     );
-    final values = parseCombinedResponse(raw, widths);
     return {
       for (final definition in definitions)
         if (values[definition.pidBytes.single] case final bytes?)
@@ -198,17 +296,12 @@ class Elm327Client {
     };
   }
 
-  /// Requests and decodes one manufacturer-specific PID, temporarily
-  /// setting the CAN header if [CustomPid.targetHeader] is set, and
-  /// restoring the current CAN protocol's default functional header
-  /// afterward (see [_defaultFunctionalHeaderFor]).
-  Future<num> queryCustomPid(CustomPid pid) async {
-    final needsHeaderChange = pid.targetHeader != null;
-    if (needsHeaderChange) {
-      await _sendCommand(AtCommands.setHeader(pid.targetHeader!));
-    }
-    try {
-      final raw = await _sendObdCommand(pid.requestHex);
+  /// Requests and decodes one manufacturer-specific PID, addressed to
+  /// [CustomPid.targetHeader] if set. The header stays until a request needs
+  /// a different one, which restores the CAN protocol's default functional
+  /// header if need be (see [_defaultFunctionalHeaderFor]).
+  Future<num> queryCustomPid(CustomPid pid) => _exclusive(
+    () => _query(pid.mode, pid.pidBytes, (raw) {
       final frame = parseObdResponse(raw).firstFrame;
       final expectedResponseMode = pid.mode + 0x40;
       final skip = 1 + pid.pidBytes.length;
@@ -220,15 +313,8 @@ class Elm327Client {
         );
       }
       return pid.decode(frame.sublist(skip));
-    } finally {
-      if (needsHeaderChange) {
-        final restoreHeader = _defaultFunctionalHeaderFor(_protocolNumber);
-        if (restoreHeader != null) {
-          await _sendCommand(AtCommands.setHeader(restoreHeader));
-        }
-      }
-    }
-  }
+    }, header: pid.targetHeader),
+  );
 
   /// Reads diagnostic trouble codes. Defaults to Mode 03 (current
   /// codes); pass `pending: true` for Mode 07, or `permanent: true` for
@@ -239,7 +325,7 @@ class Elm327Client {
   }) async {
     final mode = permanent ? 0x0A : (pending ? 0x07 : 0x03);
     final requestHex = mode.toRadixString(16).padLeft(2, '0').toUpperCase();
-    final raw = await _sendObdCommand(requestHex);
+    final raw = await _sendUncounted(requestHex);
     final response = parseObdResponse(raw);
     final codes = <String>[];
     for (final frame in response.frames) {
@@ -253,13 +339,13 @@ class Elm327Client {
   /// Mode 06/07 test results — per the datasheet's "Resetting Trouble
   /// Codes" warning, this is more than just the check-engine light.
   Future<void> clearDtcs() async {
-    await _sendObdCommand('04');
+    await _sendUncounted('04');
   }
 
   /// Reads the 17-character vehicle identification number (Mode 09,
   /// PID 02).
   Future<String> readVin() async {
-    final raw = await _sendObdCommand('0902');
+    final raw = await _sendUncounted('0902');
     final frame = parseObdResponse(raw).firstFrame;
     final dataStart =
         (frame.length >= 3 && frame[0] == 0x49 && frame[1] == 0x02) ? 3 : 0;

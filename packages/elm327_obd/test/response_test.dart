@@ -2,6 +2,23 @@ import 'package:elm327_obd/elm327_obd.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('counts frames, not the length line or adapter messages', () {
+    expect(countReplyFrames('SEARCHING...\r410C1AF8\r\r'), 1);
+    expect(countReplyFrames('008\r0:410C1AF81180\r1:04330000000000'), 2);
+    expect(
+      parseCombinedResponse('008\r0:410C1AF81180\r1:04330000000000', {
+        0x0C: 2,
+        0x11: 1,
+        0x04: 1,
+      }),
+      {
+        0x0C: [0x1A, 0xF8],
+        0x11: [0x80],
+        0x04: [0x33],
+      },
+    );
+  });
+
   test('parses a single-line response', () {
     final response = parseObdResponse('41 0C 1A F8');
     expect(response.frames, [

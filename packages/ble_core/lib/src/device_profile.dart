@@ -14,6 +14,8 @@ class DeviceProfile {
     required this.writeCharacteristicUuid,
     required this.notifyCharacteristicUuid,
     this.namePattern,
+    this.highPriority = false,
+    this.unacknowledgedWrites = false,
   });
 
   /// Human-readable family name, for error messages and logs.
@@ -34,6 +36,18 @@ class DeviceProfile {
   /// `fff0` is a generic HM-10 profile shared by a great many unrelated
   /// modules, so a scan filtered only by service still surfaces junk.
   final RegExp? namePattern;
+
+  /// Asks Android for its shortest connection interval, at some battery cost.
+  ///
+  /// For a device that answers one command at a time, where every wait for
+  /// the radio is added to every reading. iOS has no such request.
+  final bool highPriority;
+
+  /// Skips the Bluetooth acknowledgement on writes to
+  /// [writeCharacteristicUuid] where the device allows it.
+  ///
+  /// For a device whose own protocol already answers every command.
+  final bool unacknowledgedWrites;
 
   /// Whether [device] plausibly belongs to this family.
   ///

@@ -65,7 +65,7 @@ void main() {
       'and are never stored', () async {
     final List<String> sent = await _connect(dauntlessProfile);
     expect(sent.first, 'ATZ');
-    expect(sent.sublist(5), <String>['DD LEFAST 1', 'DD ACCEL T 1']);
+    expect(sent.sublist(6), <String>['DD LEFAST 1', 'DD ACCEL T 1']);
   });
 
   test('firmware without the faster modes still connects', () async {

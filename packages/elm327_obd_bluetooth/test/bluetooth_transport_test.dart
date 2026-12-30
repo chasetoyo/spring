@@ -120,7 +120,7 @@ void main() {
 
       // The adapter answers each command with a bare `>` prompt. The client
       // serialises commands, so each reply releases exactly the next one.
-      for (int i = 0; i < 5; i++) {
+      for (int i = 0; i < 6; i++) {
         await _settle();
         connection.emit(<int>[0x3E]);
       }
@@ -130,6 +130,7 @@ void main() {
         'ATZ',
         'ATE0',
         'ATL0',
+        'ATS0',
         'ATH0',
         'ATSP0',
       ]);
@@ -162,7 +163,7 @@ void main() {
       client.connectionState.listen(states.add);
 
       final Future<void> connecting = client.connect();
-      for (int i = 0; i < 5; i++) {
+      for (int i = 0; i < 6; i++) {
         await _settle();
         connection.emit(<int>[0x3E]);
       }

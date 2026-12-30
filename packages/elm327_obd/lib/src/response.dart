@@ -64,6 +64,20 @@ ObdResponse parseObdResponse(String raw) {
 }
 
 final _lengthLine = RegExp(r'^[0-9A-Fa-f]{3}$');
+
+/// How many frames the vehicle sent in [raw]: every line but the adapter's
+/// own messages and the length line above a multiline reply.
+int countReplyFrames(String raw) => raw
+    .split(RegExp(r'[\r\n]+'))
+    .map((line) => line.trim())
+    .where(
+      (line) =>
+          line.isNotEmpty &&
+          !_isInformationalLine(line) &&
+          !_lengthLine.hasMatch(line),
+    )
+    .length;
+
 final _dataLine = RegExp(r'^(?:[0-9A-Fa-f]{2}\s*)+$');
 
 /// Splits the reply to one request for several Mode 01 PIDs into the data
