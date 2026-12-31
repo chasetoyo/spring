@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 // Prefixed because permission_handler's `openAppSettings` is a bare top-level
 // function that would otherwise be shadowed by this class's method of the
@@ -464,6 +464,16 @@ class _FbpConnection implements BleConnection {
     _stateSubscription = _device.connectionState.listen((
       BluetoothConnectionState state,
     ) {
+      if (state == BluetoothConnectionState.disconnected && !_closed) {
+        // The phone's own reason, which is the only thing that tells a device
+        // that went quiet from one that hung up.
+        final DisconnectReason? reason = _device.disconnectReason;
+        debugPrint(
+          'ble_core: $deviceId disconnected: '
+          '${reason?.description ?? 'no reason given'} '
+          '(code ${reason?.code})',
+        );
+      }
       _emit(switch (state) {
         BluetoothConnectionState.connected => BleConnectionState.connected,
         BluetoothConnectionState.disconnected =>
